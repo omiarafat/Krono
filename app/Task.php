@@ -30,7 +30,7 @@ final class Task {
     }
 
     /** True while the task's timer runs in the desktop app. The server stores no running timer yet (it arrives with the Time Tracking stage), so this is always false for now. */
-    static function timerActive(int $taskId): bool { return false; }
+    static function timerActive(int $taskId, int $uid = 0): bool { return false; }
 
     /** Task counts per status for a project, plus 'all'. */
     static function counts(int $projectId): array {
