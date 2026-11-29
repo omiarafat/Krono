@@ -182,7 +182,7 @@ try {
             $taskRows[] = [$tid, $pid, $who];
             ins('activity_log', ['workspace_id' => $ws, 'project_id' => $pid, 'user_id' => $uid[$lead], 'type' => 'task_created', 'subject' => $title, 'created_at' => $at($created)]);
             if ($st === 'completed') ins('activity_log', ['workspace_id' => $ws, 'project_id' => $pid, 'user_id' => $uid[$who], 'type' => 'task_completed', 'subject' => $title, 'created_at' => $at($today->modify(($dueOff - 1) . ' days')->setTime(16, 0))]);
-            if ($st !== 'todo') ins('task_activity', ['task_id' => $tid, 'user_id' => $uid[$who], 'type' => 'status', 'old_value' => 'To Do', 'new_value' => ['in_progress' => 'In Progress', 'in_review' => 'Review', 'on_hold' => 'On Hold', 'completed' => 'Completed'][$st], 'created_at' => $at($created->modify('+1 day'))]);
+            if ($st !== 'todo') ins('task_activity', ['task_id' => $tid, 'user_id' => $uid[$who], 'type' => 'status', 'old_value' => 'To Do', 'new_value' => ['in_progress' => 'In Progress', 'in_review' => 'In Review', 'changes_requested' => 'Changes Requested', 'on_hold' => 'On Hold', 'completed' => 'Completed'][$st], 'created_at' => $at($created->modify('+1 day'))]);
             if ($i % 2 === 0) ins('task_notes', ['task_id' => $tid, 'body' => "Notes for \"$title\":\n- agreed scope with the team\n- waiting for review", 'updated_by' => $uid[$who], 'updated_at' => $at($created->modify('+1 day'))]);
         }
     }
