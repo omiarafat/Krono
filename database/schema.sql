@@ -141,10 +141,13 @@ CREATE TABLE IF NOT EXISTS project_members (
 
 CREATE TABLE IF NOT EXISTS tasks (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  project_id BIGINT UNSIGNED NOT NULL,
+  project_id BIGINT UNSIGNED NULL,
+  workspace_id BIGINT UNSIGNED NULL,
+  origin VARCHAR(8) NOT NULL DEFAULT 'board',
   title VARCHAR(200) NOT NULL,
   description TEXT NULL,
-  status ENUM('todo','in_progress','review','on_hold','completed') NOT NULL DEFAULT 'todo',
+  status VARCHAR(20) NOT NULL DEFAULT 'todo',
+  review_round INT UNSIGNED NOT NULL DEFAULT 0,
   priority ENUM('low','normal','medium','high') NOT NULL DEFAULT 'normal',
   assignee_id BIGINT UNSIGNED NULL,
   due_date DATE NULL,
@@ -156,6 +159,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   KEY idx_tasks_project (project_id, status),
   KEY idx_tasks_assignee (assignee_id, status),
   KEY idx_tasks_due (due_date),
+  KEY idx_tasks_ws (workspace_id, origin),
+  CONSTRAINT fk_tasks_ws FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
   CONSTRAINT fk_tasks_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
   CONSTRAINT fk_tasks_assignee FOREIGN KEY (assignee_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_tasks_creator FOREIGN KEY (created_by) REFERENCES users(id)
@@ -395,4 +400,69 @@ CREATE TABLE IF NOT EXISTS workspace_links (
   CONSTRAINT fk_wl_personal FOREIGN KEY (personal_workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
   CONSTRAINT fk_wl_linked FOREIGN KEY (linked_workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
   CONSTRAINT fk_wl_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Boards & review. Statuses of a task: todo, in_progress, in_review, changes_requested, completed (on_hold only from older data).
+-- origin: "board" = a team task made on the Boards page; "personal" = private to its creator (Tasks page).
+CREATE TABLE IF NOT EXISTS task_collaborators (
+  task_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (task_id, user_id),
+  KEY idx_tc_user (user_id),
+  CONSTRAINT fk_tc_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+  CONSTRAINT fk_tc_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The conversation of a task (kind: update, changes_requested, reopened, note). Plain text only.
+CREATE TABLE IF NOT EXISTS task_messages (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  task_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  kind VARCHAR(20) NOT NULL DEFAULT 'update',
+  body TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_tm_task (task_id, id),
+  CONSTRAINT fk_tmsg_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+  CONSTRAINT fk_tmsg_user FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One row per file. Files are stored outside the web root under a random storage_key and served only by an authorised page.
+CREATE TABLE IF NOT EXISTS task_attachments (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  task_id BIGINT UNSIGNED NULL,
+  message_id BIGINT UNSIGNED NULL,
+  uploaded_by BIGINT UNSIGNED NOT NULL,
+  storage_key CHAR(40) NOT NULL,
+  original_name VARCHAR(200) NOT NULL,
+  mime VARCHAR(100) NOT NULL,
+  size INT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ta_key (storage_key),
+  KEY idx_ta_task (task_id),
+  KEY idx_ta_message (message_id),
+  CONSTRAINT fk_ta_user FOREIGN KEY (uploaded_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Each Submit / Resubmit starts a round; decision is NULL while it waits for a reviewer (approved, changes, withdrawn).
+CREATE TABLE IF NOT EXISTS task_review_rounds (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  task_id BIGINT UNSIGNED NOT NULL,
+  round_no INT UNSIGNED NOT NULL,
+  submitted_by BIGINT UNSIGNED NOT NULL,
+  submitted_at DATETIME NOT NULL,
+  decision VARCHAR(10) NULL,
+  reviewer_id BIGINT UNSIGNED NULL,
+  decided_at DATETIME NULL,
+  feedback_message_id BIGINT UNSIGNED NULL,
+  UNIQUE KEY uq_trr (task_id, round_no),
+  CONSTRAINT fk_trr_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+  CONSTRAINT fk_trr_by FOREIGN KEY (submitted_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Recommended maximum number of tasks per board column (a warning only, never blocks).
+CREATE TABLE IF NOT EXISTS board_settings (
+  workspace_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+  wip_in_progress SMALLINT UNSIGNED NOT NULL DEFAULT 4,
+  wip_in_review SMALLINT UNSIGNED NOT NULL DEFAULT 3,
+  CONSTRAINT fk_bs_ws FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

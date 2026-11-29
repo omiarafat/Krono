@@ -51,7 +51,7 @@ $add = [
     // Where the person worked on that sign-in (chosen in Krono Desktop at Sign In; a day with both kinds is shown as Hybrid)
     ['attendance_sessions', 'work_location', "VARCHAR(10) NOT NULL DEFAULT 'office'"],
     // Weekly days off: the workspace default (Friday) and a person's own (NULL = follow the workspace)
-    ['workspace_invitations', 'team_id', 'BIGINT UNSIGNED NULL'], ['workspaces', 'plan', "VARCHAR(20) NOT NULL DEFAULT 'free'"], ['workspaces', 'type', "VARCHAR(10) NOT NULL DEFAULT 'personal'"], ['workspaces', 'country', 'VARCHAR(2) NULL'], ['workspaces', 'company_name', 'VARCHAR(160) NULL'], ['workspaces', 'industry', 'VARCHAR(30) NULL'], ['workspaces', 'days_off', "VARCHAR(30) NOT NULL DEFAULT 'fri'"], ['workspace_members', 'days_off', 'VARCHAR(30) NULL'],
+    ['workspace_invitations', 'team_id', 'BIGINT UNSIGNED NULL'], ['tasks', 'origin', "VARCHAR(8) NOT NULL DEFAULT 'board'"], ['tasks', 'workspace_id', 'BIGINT UNSIGNED NULL'], ['tasks', 'review_round', 'INT UNSIGNED NOT NULL DEFAULT 0'], ['workspaces', 'plan', "VARCHAR(20) NOT NULL DEFAULT 'free'"], ['workspaces', 'type', "VARCHAR(10) NOT NULL DEFAULT 'personal'"], ['workspaces', 'country', 'VARCHAR(2) NULL'], ['workspaces', 'company_name', 'VARCHAR(160) NULL'], ['workspaces', 'industry', 'VARCHAR(30) NULL'], ['workspaces', 'days_off', "VARCHAR(30) NOT NULL DEFAULT 'fri'"], ['workspace_members', 'days_off', 'VARCHAR(30) NULL'],
 ];
 foreach ($add as [$t, $c, $def]) if (!$has($t, $c)) { $pdo->exec("ALTER TABLE `$t` ADD COLUMN `$c` $def"); echo str_pad("$t.$c", 28), "added\n"; }
 // New accounts create their first workspace on the setup page. Only an old account that already owns projects but has no workspace yet gets one here, so those projects are not left without a home.
@@ -64,4 +64,13 @@ foreach (Db::q('SELECT DISTINCT u.id, u.name FROM users u JOIN projects p ON p.c
 // Existing projects join the workspace of the user who created them.
 $n = Db::q('UPDATE projects p SET p.workspace_id = (SELECT m.workspace_id FROM workspace_members m WHERE m.user_id = p.created_by ORDER BY m.created_at LIMIT 1) WHERE p.workspace_id IS NULL')->rowCount();
 if ($n) echo "projects linked to a workspace: $n\n";
+// Boards & review: statuses become plain text (so In Review / Changes Requested fit), a task may have no project (personal tasks), and old rows are tidied. Nothing is deleted.
+$colType = fn(string $t, string $c) => (string)Db::q('SELECT column_type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [$t, $c])->fetchColumn();
+if (stripos($colType('tasks', 'status'), 'enum') === 0) { $pdo->exec("ALTER TABLE tasks MODIFY status VARCHAR(20) NOT NULL DEFAULT 'todo'"); echo str_pad('tasks.status', 28), "now plain text\n"; }
+if (Db::q("SELECT is_nullable FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'tasks' AND column_name = 'project_id'")->fetchColumn() === 'NO') { $pdo->exec('ALTER TABLE tasks MODIFY project_id BIGINT UNSIGNED NULL'); echo str_pad('tasks.project_id', 28), "may be empty\n"; }
+$n = Db::q("UPDATE tasks SET status = 'in_review' WHERE status = 'review'")->rowCount(); if ($n) echo "tasks moved from Review to In Review: $n\n";
+$n = Db::q('UPDATE tasks t JOIN projects p ON p.id = t.project_id SET t.workspace_id = p.workspace_id WHERE t.workspace_id IS NULL')->rowCount(); if ($n) echo "tasks linked to a workspace: $n\n";
+$n = Db::q("UPDATE tasks t JOIN workspaces w ON w.id = t.workspace_id SET t.origin = 'personal' WHERE w.type = 'personal' AND t.origin = 'board'")->rowCount(); if ($n) echo "tasks of personal workspaces marked personal: $n\n";
+if ((int)Db::q("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'tasks' AND index_name = 'idx_tasks_ws'")->fetchColumn() === 0) { $pdo->exec('ALTER TABLE tasks ADD KEY idx_tasks_ws (workspace_id, origin)'); echo str_pad('tasks index', 28), "added\n"; }
+if ((int)Db::q("SELECT COUNT(*) FROM information_schema.table_constraints WHERE table_schema = DATABASE() AND table_name = 'tasks' AND constraint_name = 'fk_tasks_ws'")->fetchColumn() === 0) { try { $pdo->exec('ALTER TABLE tasks ADD CONSTRAINT fk_tasks_ws FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE'); } catch (Throwable $e) { echo "tasks.workspace_id key skipped: ", $e->getMessage(), "\n"; } }
 echo "Done.\n";

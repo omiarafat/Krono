@@ -4,7 +4,7 @@ final class Ui {
     /** Badge tones (css .tag-<tone>). Only for Status / Priority (approved exception); the text label is always shown. */
     private const TONE = [
         'project' => ['upcoming' => 'violet', 'planning' => 'blue', 'in_progress' => 'green', 'on_hold' => 'red', 'completed' => 'lime', 'archived' => 'gray'],
-        'task' => ['todo' => 'gray', 'in_progress' => 'green', 'review' => 'amber', 'on_hold' => 'red', 'completed' => 'lime'],
+        'task' => ['todo' => 'gray', 'in_progress' => 'green', 'in_review' => 'amber', 'changes_requested' => 'violet', 'on_hold' => 'gray', 'completed' => 'blue'],
         'priority' => ['high' => 'red', 'medium' => 'amber', 'normal' => 'blue', 'low' => 'lime'],
     ];
 

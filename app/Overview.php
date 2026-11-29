@@ -75,9 +75,9 @@ final class Overview {
         }) : null;
 
         $out['tasks'] = $can['tasks'] ? self::safe(function () use ($tw, $targs, $ymd) {
-            $r = Db::q("SELECT COUNT(*) open, COALESCE(SUM(CASE WHEN t.due_date IS NOT NULL AND t.due_date < ? THEN 1 ELSE 0 END), 0) overdue, COALESCE(SUM(CASE WHEN t.status = 'review' THEN 1 ELSE 0 END), 0) review
+            $r = Db::q("SELECT COUNT(*) open, COALESCE(SUM(CASE WHEN t.due_date IS NOT NULL AND t.due_date < ? THEN 1 ELSE 0 END), 0) overdue, COALESCE(SUM(CASE WHEN t.status = 'in_review' THEN 1 ELSE 0 END), 0) review
                 FROM tasks t JOIN projects p ON p.id = t.project_id WHERE $tw AND t.status <> 'completed'", array_merge([$ymd], $targs))->fetch();
-            $old = (int)Db::q("SELECT COUNT(*) FROM tasks t JOIN projects p ON p.id = t.project_id WHERE $tw AND t.status = 'review' AND t.updated_at < ?", array_merge($targs, [self::utc(new DateTimeImmutable('now - ' . self::REVIEW_DAYS . ' days', new DateTimeZone('UTC')))]))->fetchColumn();
+            $old = (int)Db::q("SELECT COUNT(*) FROM tasks t JOIN projects p ON p.id = t.project_id WHERE $tw AND t.status = 'in_review' AND t.updated_at < ?", array_merge($targs, [self::utc(new DateTimeImmutable('now - ' . self::REVIEW_DAYS . ' days', new DateTimeZone('UTC')))]))->fetchColumn();
             return ['open' => (int)$r['open'], 'overdue' => (int)$r['overdue'], 'review' => (int)$r['review'], 'reviewOld' => $old];
         }) : null;
 
@@ -94,7 +94,7 @@ final class Overview {
         }
 
         $out['workload'] = $can['tasks'] ? self::safe(function () use ($wid, $ids, $in, $ymd, $names, $out) {
-            $rows = Db::q("SELECT t.assignee_id id, SUM(t.status <> 'completed') open, SUM(t.status = 'review') review, SUM(t.status <> 'completed' AND t.due_date IS NOT NULL AND t.due_date < ?) overdue
+            $rows = Db::q("SELECT t.assignee_id id, SUM(t.status <> 'completed') open, SUM(t.status = 'in_review') review, SUM(t.status <> 'completed' AND t.due_date IS NOT NULL AND t.due_date < ?) overdue
                 FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.workspace_id = ? AND p.archived_at IS NULL AND t.assignee_id IN $in GROUP BY t.assignee_id", array_merge([$ymd, $wid], $ids))->fetchAll();
             $by = []; foreach ($rows as $r) $by[(int)$r['id']] = $r; $list = [];
             foreach ($ids as $id) { $r = $by[$id] ?? null; $list[] = ['id' => $id, 'name' => $names[$id] ?? 'Member', 'open' => (int)($r['open'] ?? 0), 'review' => (int)($r['review'] ?? 0), 'overdue' => (int)($r['overdue'] ?? 0), 'tracked' => (int)($out['time']['byUser'][$id] ?? 0)]; }
@@ -105,7 +105,7 @@ final class Overview {
             $rows = [];
             $t = $out['tasks'] ?? null; if ($t && empty($t['error'])) {
                 if ($t['overdue']) $rows[] = ['time', 'Overdue tasks', 'Due date passed, not completed', $t['overdue'], '/tasks', 'red'];
-                if ($t['review']) $rows[] = ['eye', 'Waiting for review', $t['reviewOld'] ? $t['reviewOld'] . ' for more than ' . self::REVIEW_DAYS . ' days' : 'In review', $t['review'], '/tasks?status=review', 'amber'];
+                if ($t['review']) $rows[] = ['eye', 'Waiting for review', $t['reviewOld'] ? $t['reviewOld'] . ' for more than ' . self::REVIEW_DAYS . ' days' : 'In review', $t['review'], '/tasks?status=in_review', 'amber'];
             }
             $a = $out['attendance'] ?? null; if ($a && empty($a['error']) && $a['absent']) $rows[] = ['user', 'Absent today', 'No attendance and not a non-working day', $a['absent'], '/attendance', 'red'];
             if ($can['approve'] || $can['team']) { $n = array_sum(array_map('count', DaysOff::pendingFor($ws, $uid, $tz))); if ($n) $rows[] = ['file', 'Requests to review', 'Leave or days-off requests waiting', $n, '/teams', 'amber']; }

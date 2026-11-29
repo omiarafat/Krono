@@ -25,6 +25,13 @@ final class Perm {
             'time.view' => ['See time tracking', 'Open saved time logs for the people in their data scope.'],
             'attendance.view' => ['See attendance', 'Open attendance for the people in their data scope.'],
         ],
+        'Boards & Review' => [
+            'board.view' => ['See the team board', 'Open the Boards page for the people in their data scope.'],
+            'board.review' => ['Request changes on work', 'Ask for changes when a task is In Review (never on their own work).'],
+            'board.approve' => ['Approve finished work', 'Approve a task that is In Review so it becomes Completed (never their own work).'],
+            'board.reopen' => ['Reopen completed tasks', 'Put a completed task back to In Progress with a reason.'],
+            'board.limits' => ['Change column limits', 'Change the recommended number of tasks per board column.'],
+        ],
         'Dashboard' => [
             'dashboard.view_overview' => ['See the workspace overview', 'Open the Overview tab of the Dashboard for the people in their data scope.'],
         ],
@@ -49,7 +56,8 @@ final class Perm {
     ];
     /** A permission that needs another one first (turning it on turns the other on; turning the other off turns it off). */
     const NEEDS = ['projects.edit' => 'projects.view', 'projects.archive' => 'projects.edit', 'tasks.edit' => 'tasks.view', 'tasks.assign' => 'tasks.edit', 'tasks.delete' => 'tasks.edit',
-        'reports.export' => 'reports.view', 'team.invite' => 'team.view', 'team.roles' => 'team.view', 'team.deactivate' => 'team.view', 'team.approve' => 'team.view', 'team.groups' => 'team.view', 'workspace.daysoff' => 'workspace.settings'];
+        'reports.export' => 'reports.view', 'team.invite' => 'team.view', 'team.roles' => 'team.view', 'team.deactivate' => 'team.view', 'team.approve' => 'team.view', 'team.groups' => 'team.view', 'workspace.daysoff' => 'workspace.settings',
+        'board.review' => 'board.view', 'board.approve' => 'board.view', 'board.reopen' => 'board.view', 'board.limits' => 'board.view'];
 
     const SCOPES = ['own' => 'Own data only', 'team' => 'Own data and direct reports', 'all' => 'Whole workspace'];
     const BASE = ['own' => 'member', 'team' => 'manager', 'all' => 'admin'];   // the built-in role a custom role of that scope is stored as
@@ -59,8 +67,8 @@ final class Perm {
     /** Built-in roles: key => [name, short description, permission keys]. */
     const BUILT_IN = [
         'owner' => ['Owner', 'Full workspace control', ['*']],
-        'admin' => ['Admin', 'Manage workspace members and settings', ['*']],
-        'manager' => ['Manager', 'Manage assigned employees', ['projects.view', 'projects.edit', 'projects.archive', 'tasks.view', 'tasks.edit', 'tasks.assign', 'tasks.delete', 'time.view', 'attendance.view', 'reports.view', 'reports.export', 'team.view', 'team.approve', 'dashboard.view_overview']],
+        'admin' => ['Admin', 'Manage workspace members and settings', ['*', '-board.review', '-board.approve']],   // Admin does not review or approve work unless a custom role grants it
+        'manager' => ['Manager', 'Manage assigned employees', ['projects.view', 'projects.edit', 'projects.archive', 'tasks.view', 'tasks.edit', 'tasks.assign', 'tasks.delete', 'time.view', 'attendance.view', 'reports.view', 'reports.export', 'team.view', 'team.approve', 'dashboard.view_overview', 'board.view', 'board.review', 'board.approve']],
         'member' => ['Member', 'Standard member access', ['projects.view', 'tasks.view', 'time.view', 'attendance.view', 'reports.view', 'reports.export']],
         'viewer' => ['Viewer', 'Read-only access', ['projects.view', 'tasks.view', 'time.view', 'attendance.view', 'reports.view']],
     ];
@@ -76,7 +84,11 @@ final class Perm {
     }
 
     /** Keys of a built-in role. */
-    static function preset(string $role): array { $p = self::BUILT_IN[$role][2] ?? []; return $p === ['*'] ? self::keys() : $p; }
+    static function preset(string $role): array {
+        $p = self::BUILT_IN[$role][2] ?? []; if (!in_array('*', $p, true)) return $p;
+        $minus = array_map(fn($k) => substr($k, 1), array_filter($p, fn($k) => str_starts_with($k, '-')));
+        return array_values(array_diff(self::keys(), $minus));
+    }
 
     /** A custom role of the workspace as ['id','name','description','scope','permissions'(list),'base'], or null. */
     static function custom(int $wid, int $id): ?array {
@@ -108,7 +120,7 @@ final class Perm {
         // A personal workspace has one person only: no team, invitations, roles or audit log (upgrade to a company for those).
         return ($ws['type'] ?? '') === 'personal' ? array_values(array_diff($set, self::PERSONAL_OFF)) : $set;
     }
-    const PERSONAL_OFF = ['team.view', 'team.invite', 'team.roles', 'team.deactivate', 'team.groups', 'team.approve', 'workspace.audit', 'workspace.roles'];
+    const PERSONAL_OFF = ['board.view', 'board.review', 'board.approve', 'board.reopen', 'board.limits', 'team.view', 'team.invite', 'team.roles', 'team.deactivate', 'team.groups', 'team.approve', 'workspace.audit', 'workspace.roles'];
     static function can(array $ws, string $key): bool { return in_array($key, self::set($ws), true); }
     static function scope(array $ws): string {
         if (!empty($ws['custom_role_id']) && $ws['role'] !== 'owner') { $c = self::custom((int)$ws['id'], (int)$ws['custom_role_id']); if ($c) return $c['scope']; }

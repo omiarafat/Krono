@@ -8,7 +8,10 @@
  *  - Time on a task = sum of saved time logs of that task (every user).
  */
 final class Task {
-    const STATUS = ['todo' => 'To Do', 'in_progress' => 'In Progress', 'review' => 'Review', 'on_hold' => 'On Hold', 'completed' => 'Completed'];
+    /** Workflow statuses (plan §6). 'on_hold' only exists on rows made before Boards; it behaves like To Do. */
+    const STATUS = ['todo' => 'To Do', 'in_progress' => 'In Progress', 'in_review' => 'In Review', 'changes_requested' => 'Changes Requested', 'on_hold' => 'On Hold', 'completed' => 'Completed'];
+    /** The five board columns, in order. */
+    const COLUMNS = ['todo', 'in_progress', 'in_review', 'changes_requested', 'completed'];
     const LIST_LIMIT = 8;   // rows on Project Details
     const PER_PAGE = 10;    // rows on the Tasks page
 
@@ -75,7 +78,7 @@ final class Task {
         return ['q' => mb_substr(trim((string)($q['q'] ?? '')), 0, 100), 'project' => max(0, (int)($q['project'] ?? 0)), 'status' => $status, 'priority' => $priority, 'page' => max(1, (int)($q['page'] ?? 1))];
     }
 
-    /** "/tasks?status=review&page=2": only the filters that differ from the defaults. $over replaces some of them. */
+    /** "/tasks?status=in_review&page=2": only the filters that differ from the defaults. $over replaces some of them. */
     static function path(array $f, array $over = []): string {
         $q = array_filter(array_merge($f, $over), fn($v, $k) => $v !== '' && $v !== 'all' && !($k === 'project' && !$v) && !($k === 'page' && (int)$v <= 1), ARRAY_FILTER_USE_BOTH);
         return '/tasks' . ($q ? '?' . http_build_query($q) : '');

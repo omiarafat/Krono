@@ -156,10 +156,10 @@ try {
     $projects = [
         ['Website Redesign', 'in_progress', 'high', 'mgr1', ['mgr1', 'm1', 'm2', 'm3', 'm4'], 45, 20, [
             ['Design dashboard cards', 'completed', 'high', 'm1', -12, 240], ['Review responsive layout', 'in_progress', 'medium', 'm2', 2, 180], ['Build settings page', 'todo', 'normal', 'm3', 5, 360],
-            ['Write handoff notes', 'completed', 'low', 'm4', -8, 60], ['Fix dark mode contrast', 'review', 'high', 'm1', 1, 120], ['Icon set cleanup', 'on_hold', 'low', 'm4', 9, 90]]],
+            ['Write handoff notes', 'completed', 'low', 'm4', -8, 60], ['Fix dark mode contrast', 'in_review', 'high', 'm1', 1, 120], ['Icon set cleanup', 'on_hold', 'low', 'm4', 9, 90]]],
         ['Client Portal', 'in_progress', 'medium', 'mgr2', ['mgr2', 'm5', 'm6', 'm7', 'm8'], 30, 35, [
             ['Implement auth API', 'in_progress', 'high', 'm5', 3, 480], ['Add token refresh', 'todo', 'medium', 'm6', 6, 240], ['Project list screen', 'completed', 'normal', 'm7', -5, 300],
-            ['Invoice export', 'todo', 'normal', 'm8', 12, 180], ['Load testing', 'review', 'medium', 'm6', 0, 150], ['Write API docs', 'in_progress', 'low', 'm7', 7, 200]]],
+            ['Invoice export', 'todo', 'normal', 'm8', 12, 180], ['Load testing', 'in_review', 'medium', 'm6', 0, 150], ['Write API docs', 'in_progress', 'low', 'm7', 7, 200]]],
         ['Mobile App', 'planning', 'medium', 'mgr2', ['mgr2', 'm5', 'm8'], 10, 90, [
             ['Choose framework', 'completed', 'high', 'm5', -3, 120], ['Wireframes', 'in_progress', 'medium', 'm8', 4, 300], ['Push notification plan', 'todo', 'normal', 'm5', 14, 150]]],
         ['Marketing Site', 'upcoming', 'normal', 'mgr1', ['mgr1', 'm1', 'm3'], 5, 120, [
@@ -182,7 +182,7 @@ try {
             $taskRows[] = [$tid, $pid, $who];
             ins('activity_log', ['workspace_id' => $ws, 'project_id' => $pid, 'user_id' => $uid[$lead], 'type' => 'task_created', 'subject' => $title, 'created_at' => $at($created)]);
             if ($st === 'completed') ins('activity_log', ['workspace_id' => $ws, 'project_id' => $pid, 'user_id' => $uid[$who], 'type' => 'task_completed', 'subject' => $title, 'created_at' => $at($today->modify(($dueOff - 1) . ' days')->setTime(16, 0))]);
-            if ($st !== 'todo') ins('task_activity', ['task_id' => $tid, 'user_id' => $uid[$who], 'type' => 'status', 'old_value' => 'To Do', 'new_value' => ['in_progress' => 'In Progress', 'review' => 'Review', 'on_hold' => 'On Hold', 'completed' => 'Completed'][$st], 'created_at' => $at($created->modify('+1 day'))]);
+            if ($st !== 'todo') ins('task_activity', ['task_id' => $tid, 'user_id' => $uid[$who], 'type' => 'status', 'old_value' => 'To Do', 'new_value' => ['in_progress' => 'In Progress', 'in_review' => 'Review', 'on_hold' => 'On Hold', 'completed' => 'Completed'][$st], 'created_at' => $at($created->modify('+1 day'))]);
             if ($i % 2 === 0) ins('task_notes', ['task_id' => $tid, 'body' => "Notes for \"$title\":\n- agreed scope with the team\n- waiting for review", 'updated_by' => $uid[$who], 'updated_at' => $at($created->modify('+1 day'))]);
         }
     }
@@ -245,12 +245,12 @@ try {
         $myName = (string)Db::q('SELECT name FROM users WHERE id = ?', [$me])->fetchColumn();
         $co = [   // workspace name, company name, industry, my role, who owns it ('me' or a demo key), people (key => role), projects [name, status, [[task, status, priority, assigned to ('me' or key), due offset]]]
             ['Demo · Brightwave Agency', 'Brightwave Agency', 'agency', 'owner', 'me', ['mgr1' => 'manager', 'm1' => 'member', 'm3' => 'member', 'm4' => 'member'], [
-                ['Brand Refresh', 'in_progress', [['Moodboard and direction', 'completed', 'high', 'me', -6], ['Logo concepts', 'in_progress', 'high', 'm1', 2], ['Client review deck', 'todo', 'medium', 'me', 4], ['Colour palette', 'review', 'normal', 'm3', 1]]],
+                ['Brand Refresh', 'in_progress', [['Moodboard and direction', 'completed', 'high', 'me', -6], ['Logo concepts', 'in_progress', 'high', 'm1', 2], ['Client review deck', 'todo', 'medium', 'me', 4], ['Colour palette', 'in_review', 'normal', 'm3', 1]]],
                 ['Social Campaign', 'planning', [['Content calendar', 'todo', 'normal', 'm4', 8], ['Approve ad copy', 'in_progress', 'medium', 'me', -1]]]]],
             ['Demo · Harbor Consulting', 'Harbor Consulting', 'consulting', 'owner', 'me', ['mgr2' => 'manager', 'm5' => 'member', 'm6' => 'member'], [
                 ['Process Audit', 'in_progress', [['Interview schedule', 'completed', 'normal', 'm5', -9], ['Findings report', 'in_progress', 'high', 'me', 3], ['Workshop agenda', 'todo', 'low', 'm6', 6]]]]],
             ['Demo · Greenleaf Foods', 'Greenleaf Foods', 'retail', 'member', 'owner', ['mgr1' => 'manager', 'm7' => 'member', 'm8' => 'member'], [
-                ['Online Store', 'in_progress', [['Product photos', 'in_progress', 'medium', 'me', 2], ['Checkout testing', 'todo', 'high', 'me', -2], ['Stock import', 'review', 'normal', 'm7', 3], ['Delivery zones', 'completed', 'low', 'm8', -7]]]]],
+                ['Online Store', 'in_progress', [['Product photos', 'in_progress', 'medium', 'me', 2], ['Checkout testing', 'todo', 'high', 'me', -2], ['Stock import', 'in_review', 'normal', 'm7', 3], ['Delivery zones', 'completed', 'low', 'm8', -7]]]]],
             ['Demo · Orbit Labs', 'Orbit Labs', 'software', 'member', 'admin', ['mgr2' => 'manager', 'm2' => 'member', 'm5' => 'member'], [
                 ['API v2', 'in_progress', [['Write endpoint docs', 'in_progress', 'medium', 'me', 5], ['Rate limiting', 'todo', 'high', 'm2', 7], ['Fix pagination bug', 'completed', 'high', 'me', -4]]]]],
         ];
