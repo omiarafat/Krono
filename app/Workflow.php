@@ -69,6 +69,21 @@ final class Workflow {
         return $out;
     }
 
+    /**
+     * Every step that fits the task's CURRENT status, with whether this person may do it now and, when not, why (shown on hover).
+     * @return array<int,array{action:string,label:string,ok:bool,why:string,kind:string}>
+     */
+    static function explain(array $ws, int $uid, array $t, bool $timerRunning = false): array {
+        $out = [];
+        foreach (self::isPersonal($t) ? self::PERSONAL : self::TEAM as $s) {
+            if (!in_array((string)$t['status'], $s[1], true)) continue;
+            $d = self::allowed($ws, $uid, $t, $s); $why = $d['msg'] ?? '';
+            if ($why === '' && $timerRunning && in_array($s[0], ['submit', 'resubmit'], true)) $why = 'Stop your timer in Krono Desktop before submitting this task.';
+            $out[] = ['action' => $s[0], 'label' => self::LABEL[$s[0]], 'ok' => $why === '', 'why' => $why, 'kind' => $s[3]];
+        }
+        return $out;
+    }
+
     /** The action that moves the task to $to (used by drag-and-drop), or null. */
     static function actionFor(array $t, string $to): ?string {
         foreach (self::isPersonal($t) ? self::PERSONAL : self::TEAM as $s) if ($s[2] === $to && in_array((string)$t['status'], $s[1], true)) return $s[0];

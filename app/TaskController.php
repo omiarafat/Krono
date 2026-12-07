@@ -7,14 +7,14 @@ final class TaskController {
     private static function back(): array {
         $b = (string)($_POST['back'] ?? '');
         if (preg_match('/^\/project\?id=(\d+)$/', $b, $m)) return [$b, ['project', (int)$m[1]]];
-        if (preg_match('/^\/task\?id=(\d+)(&tab=(logs|activity))?$/', $b, $m)) return [$b, ['task', (int)$m[1]]];
+        if (preg_match('/^\/task\?id=(\d+)(&tab=(logs|activity|conversation|rounds|notes))?$/', $b, $m)) return [$b, ['task', (int)$m[1]]];
         parse_str((string)parse_url($b, PHP_URL_QUERY), $q);
         $f = Task::cleanFilters(str_starts_with($b, '/tasks') ? $q : []);
         return [Task::path($f), ['tasks', $f]];
     }
 
     /** The tab a task form was sent from (its "back" address). */
-    private static function tabOf(): string { return preg_match('/&tab=(logs|activity)$/', (string)($_POST['back'] ?? ''), $m) ? $m[1] : 'overview'; }
+    private static function tabOf(): string { return preg_match('/&tab=(logs|activity|conversation|rounds|notes)$/', (string)($_POST['back'] ?? ''), $m) ? $m[1] : 'overview'; }
 
     // ---------- list ----------
 
@@ -33,7 +33,7 @@ final class TaskController {
     private static function rerender(array $u, array $ws, array $ctx, array $form): void {
         $uid = (int)$u['id'];
         if ($ctx[0] === 'project' && ($pr = Project::find($ctx[1], $uid, $ws))) ProjectController::details($u, $ws, $pr, 'all', 1, null, $form);
-        elseif ($ctx[0] === 'task' && ($t = Task::full($ctx[1], $uid, $ws))) self::details($u, $ws, $t, self::tabOf(), $form);
+        elseif ($ctx[0] === 'task' && ($t = TaskPage::load($ctx[1], $uid, $ws))) self::details($u, $ws, $t, self::tabOf(), $form);
         else self::page($u, $ws, $ctx[0] === 'tasks' ? $ctx[1] : Task::cleanFilters([]), $form);
     }
 
@@ -43,7 +43,7 @@ final class TaskController {
     static function save(): void {
         [$u, $ws] = self::who(); $uid = (int)$u['id']; [$back, $ctx] = self::back();
         $id = (int)($_POST['id'] ?? 0); $old = null;
-        if ($id) { $old = Task::find($id, $uid, $ws); $p = $old ? Task::projectOf($old) : null; }
+        if ($id) { $old = Task::find($id, $uid, $ws); if ($old && (Db::q('SELECT origin FROM tasks WHERE id = ?', [$id])->fetchColumn() ?: 'board') !== 'board') $old = null; $p = $old ? Task::projectOf($old) : null; }
         elseif ((int)($_POST['project_id'] ?? 0)) $p = Project::find((int)$_POST['project_id'], $uid, $ws);
         else {   // a new task without a project: show the form again
             [$v, $err] = Task::validate($_POST, []); $err['project_id'] = 'This field is required.'; $v['assignee_id'] = 0; unset($err['assignee_id']);
@@ -55,7 +55,7 @@ final class TaskController {
         $pid = (int)$p['id'];
         [$v, $err] = Task::validate($_POST, array_keys(Project::people($pid)));
         if (!isset($err['assignee_id']) && (int)$v['assignee_id'] !== ($old ? (int)$old['assignee_id'] : 0) && (int)$v['assignee_id'] !== $uid && !Task::canAssign($ws, $p, $uid)) $err['assignee_id'] = 'You are not allowed to assign tasks to other people.';
-        if ($old && $v['status'] !== $old['status'] && Task::timerActive($id)) $err['status'] = "Status can't be changed while this task's timer is active.";
+        $v['status'] = $old ? (string)$old['status'] : 'todo';   // a status changes only through the workflow buttons (Workflow::apply)
         $fail = function (array $extra) use ($u, $ws, $ctx, $id, $pid, $v, $err) {
             self::rerender($u, $ws, $ctx, ['id' => $id, 'values' => $v + ['project_id' => $pid], 'errors' => $err] + $extra);
         };
@@ -73,18 +73,14 @@ final class TaskController {
 
     // ---------- quick complete / delete ----------
 
-    /** The round checkbox on a row: complete the task, or put it back to To Do. */
+    /** The round checkbox on a row. Team tasks follow the review workflow, so the box cannot complete them; personal tasks complete / reopen through the workflow. */
     static function toggle(): void {
         [$u, $ws] = self::who(); $uid = (int)$u['id']; [$back] = self::back();
-        $t = Task::find((int)($_POST['id'] ?? 0), $uid, $ws);
-        if (!$t || $t['project_archived'] || !Task::canAdd($ws, $t, $uid)) self::denied($back);
-        if (Task::timerActive((int)$t['id'])) { flash('error', "Status can't be changed while this task's timer is active.", 'Could not save changes'); redirect($back); }
-        $done = $t['status'] !== 'completed';
-        try { Task::update($t, ['title' => $t['title'], 'status' => $done ? 'completed' : 'todo', 'priority' => $t['priority'], 'assignee_id' => (int)$t['assignee_id'], 'due_date' => (string)$t['due_date']]);
-              Activity::log((int)$ws['id'], (int)$t['project_id'], $uid, $done ? 'task_completed' : 'task_updated', $t['title']);
-              Activity::logTask((int)$t['id'], $uid, 'status', Task::STATUS[$t['status']], Task::STATUS[$done ? 'completed' : 'todo']); }
-        catch (Throwable $e) { error_log((string)$e); flash('error', 'Your changes were not saved. Check your connection and try again.', 'Could not save changes'); redirect($back); }
-        flash('ok', $done ? '“' . $t['title'] . '” is marked as completed.' : '“' . $t['title'] . '” is back in To Do.', $done ? 'Task completed' : 'Task reopened');
+        $t = TaskPage::load((int)($_POST['id'] ?? 0), $uid, $ws);
+        if (!$t) self::denied($back, 'That task is not available.', 'Not available');
+        if (!TaskPage::isPersonal($t)) { flash('error', 'Team tasks change status with the buttons on the task page (Submit for Review, Approve…).', 'Use the task actions'); redirect($back); }
+        $r = Workflow::apply($ws, $uid, $t, $t['status'] === 'completed' ? 'reopen' : 'complete');
+        flash($r['ok'] ? 'ok' : 'error', $r['ok'] ? '“' . $t['title'] . '” is now ' . (Task::STATUS[$r['to']] ?? $r['to']) . '.' : $r['msg'], $r['ok'] ? 'Task updated' : 'Could not change the task');
         redirect($back);
     }
 
@@ -103,39 +99,52 @@ final class TaskController {
         flash('error', $msg, $title); redirect($to);
     }
 
-    // ---------- Task Details ----------
+    // ---------- Task Details (two pages: team task / personal task) ----------
 
-    /** $form = the edit-task form (or details form, with 'kind' => 'details') that came back with errors. */
+    const TABS_TEAM = ['overview', 'conversation', 'rounds', 'logs', 'activity'], TABS_PERSONAL = ['overview', 'notes', 'logs', 'activity'];
+
+    /** $form = a form that came back with errors: the edit-task form, the description form ('kind' => 'details') or the personal edit form ('kind' => 'personal'). */
     private static function details(array $u, array $ws, array $t, string $tab, ?array $form = null): void {
-        $uid = (int)$u['id']; $tz = Workspace::tz($ws); $tab = in_array($tab, ['logs', 'activity'], true) ? $tab : 'overview';
-        $manage = Task::canAdd($ws, Task::projectOf($t), $uid) && !$t['project_archived']; $failed = false; $data = [];
+        $uid = (int)$u['id']; $tz = Workspace::tz($ws); $personal = TaskPage::isPersonal($t); $id = (int)$t['id'];
+        $tab = in_array($tab, $personal ? self::TABS_PERSONAL : self::TABS_TEAM, true) ? $tab : 'overview';
+        $canEdit = TaskPage::canEdit($ws, $uid, $t); $failed = false; $data = [];
         try {
-            $pid = (int)$t['project_id']; $people = Project::people($pid);
-            $counts = Task::counts($pid);
-            $role = $t['assignee_id'] ? (string)Db::q('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [(int)$ws['id'], (int)$t['assignee_id']])->fetchColumn() : '';
-            $data = ['people' => $people, 'counts' => $counts, 'role' => $role,
-                'logs' => Task::logsPage((int)$t['id'], $tab === 'logs' ? max(1, (int)($_GET['lpage'] ?? 1)) : 1, $tab === 'logs' ? 12 : 3),
-                'feed' => $tab === 'activity' ? Activity::taskFeed($t, max(1, (int)($_GET['apage'] ?? 1)), 10) : null];
+            $data = ['logs' => Task::logsPage($id, $tab === 'logs' ? max(1, (int)($_GET['lpage'] ?? 1)) : 1, $tab === 'logs' ? 12 : 3),
+                'feed' => $tab === 'activity' ? Activity::taskFeed($t, max(1, (int)($_GET['apage'] ?? 1)), 10) : null,
+                'actions' => Workflow::available($ws, $uid, $t), 'locked' => Task::timerActive($id, $uid)];
+            if (!$personal) {
+                $pid = (int)$t['project_id']; $rounds = TaskPage::rounds($id);
+                $data += ['people' => Project::people($pid), 'counts' => Task::counts($pid), 'collabs' => TaskPage::collaborators($id), 'rounds' => $rounds, 'feedback' => TaskPage::feedback($rounds),
+                    'canAssign' => TaskPage::canAssign($ws, $uid, $t), 'canPost' => TaskPage::canPost($ws, $uid, $t), 'messages' => $tab === 'conversation' ? TaskPage::messages($id) : [],
+                    'role' => $t['assignee_id'] ? (string)Db::q('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [(int)$ws['id'], (int)$t['assignee_id']])->fetchColumn() : ''];
+            } else {
+                $data += ['messages' => $tab === 'notes' ? TaskPage::messages($id) : [], 'projects' => Task::projectNames($uid, $ws)];
+            }
         } catch (Throwable $e) { error_log((string)$e); $failed = true; }
-        render('tasks/show', ['title' => $t['title'], 'user' => $u, 'nav' => 'tasks', 'crumb' => 'Projects', 'crumb2' => $t['project_name'], 'crumb2url' => url('/project?id=' . (int)$t['project_id']), 'crumb3' => $t['title'],
-            'ws' => $ws, 't' => $t, 'tz' => $tz, 'tab' => $tab, 'canEdit' => $manage, 'canDelete' => $manage && Task::canDelete($ws, Task::projectOf($t), $uid), 'failed' => $failed, 'info' => $data, 'taskForm' => $form && ($form['kind'] ?? '') !== 'details' ? $form : null,
-            'detailForm' => $form && ($form['kind'] ?? '') === 'details' ? $form : null, 'back' => '/task?id=' . (int)$t['id'] . ($tab === 'overview' ? '' : '&tab=' . $tab)], 'app');
+        $back = '/task?id=' . $id . ($tab === 'overview' ? '' : '&tab=' . $tab);
+        $common = ['title' => $t['title'], 'user' => $u, 'nav' => 'tasks', 'ws' => $ws, 't' => $t, 'tz' => $tz, 'tab' => $tab, 'canEdit' => $canEdit, 'failed' => $failed, 'info' => $data, 'back' => $back,
+            'detailForm' => $form && ($form['kind'] ?? '') === 'details' ? $form : null];
+        if ($personal) {
+            render('tasks/show-personal', $common + ['crumb' => 'Tasks', 'crumburl' => url('/tasks'), 'crumb2' => $t['title'], 'personalForm' => $form && ($form['kind'] ?? '') === 'personal' ? $form : null], 'app'); return;
+        }
+        render('tasks/show', $common + ['crumb' => 'Projects', 'crumb2' => $t['project_name'], 'crumb2url' => url('/project?id=' . (int)$t['project_id']), 'crumb3' => $t['title'],
+            'canDelete' => $canEdit && Task::canDelete($ws, TaskPage::project($t), $uid), 'taskForm' => $form && !in_array($form['kind'] ?? '', ['details', 'personal'], true) ? $form : null], 'app');
     }
 
-    /** Task Details. Unknown id, another workspace and "no access" all give the same not-found page. */
+    /** Task Details. Unknown id, another workspace, someone else's personal task and "no access" all give the same not-found page. */
     static function show(): void {
         [$u, $ws] = self::who(); Perm::gate($ws, 'tasks.view', $u, 'tasks', 'Tasks');
-        $t = Task::full((int)($_GET['id'] ?? 0), (int)$u['id'], $ws);
+        $t = TaskPage::load((int)($_GET['id'] ?? 0), (int)$u['id'], $ws);
         if (!$t) { http_response_code(404); render('tasks/not-found', ['title' => 'Task not found', 'user' => $u, 'nav' => 'tasks', 'crumb' => 'Tasks'], 'app'); return; }
         self::details($u, $ws, $t, (string)($_GET['tab'] ?? 'overview'));
     }
 
-    /** "Edit description": description, notes and estimate. */
+    /** "Edit description": description, notes and estimate (team) or the description of a personal task. */
     static function saveDetails(): void {
         [$u, $ws] = self::who(); $uid = (int)$u['id']; [$back, $ctx] = self::back();
-        $t = Task::full((int)($_POST['id'] ?? 0), $uid, $ws);
+        $t = TaskPage::load((int)($_POST['id'] ?? 0), $uid, $ws);
         if (!$t || $ctx[0] !== 'task') self::denied('/tasks', 'That task is not available.');
-        if ($t['project_archived'] || !Task::canAdd($ws, Task::projectOf($t), $uid)) self::denied($back);
+        if (!TaskPage::canEdit($ws, $uid, $t)) self::denied($back);
         [$v, $err] = Task::validateDetails($_POST);
         if ($err) { http_response_code(422); self::details($u, $ws, $t, self::tabOf(), ['kind' => 'details', 'values' => $v, 'errors' => $err]); return; }
         try {
@@ -143,10 +152,61 @@ final class TaskController {
                 if ($type === 'estimate') Activity::logTask((int)$t['id'], $uid, 'estimate', $t['estimate_minutes'] ? Ui::minutes((int)$t['estimate_minutes']) : '', $v['estimate'] ? Ui::minutes($v['estimate']) : '');
                 else Activity::logTask((int)$t['id'], $uid, $type);
             }
-            Activity::log((int)$ws['id'], (int)$t['project_id'], $uid, 'task_updated', $t['title']);
+            if ($t['project_id'] && !TaskPage::isPersonal($t)) Activity::log((int)$ws['id'], (int)$t['project_id'], $uid, 'task_updated', $t['title']);
         } catch (Throwable $e) {
             error_log((string)$e); http_response_code(500); self::details($u, $ws, $t, self::tabOf(), ['kind' => 'details', 'values' => $v, 'errors' => [], 'failed' => true]); return;
         }
         flash('ok', 'Details of “' . $t['title'] . '” were saved.', 'Task updated'); redirect($back);
+    }
+
+    // ---------- workflow, conversation, people ----------
+
+    /** A workflow button: every change of status goes through Workflow::apply() (permission, scope, step, timer lock are checked there). */
+    static function workflow(): void {
+        [$u, $ws] = self::who(); $uid = (int)$u['id']; [$back] = self::back();
+        $t = TaskPage::load((int)($_POST['id'] ?? 0), $uid, $ws);
+        if (!$t) self::denied($back === '/tasks' ? '/tasks' : $back, 'That task is not available.', 'Not available');
+        $action = (string)($_POST['action'] ?? '');
+        try { $r = Workflow::apply($ws, $uid, $t, $action, ['message' => (string)($_POST['message'] ?? '')]); }
+        catch (Throwable $e) { error_log((string)$e); $r = ['ok' => false, 'code' => 500, 'msg' => 'Could not save the change. Try again.']; }
+        if ($r['ok']) flash('ok', $r['msg'], Workflow::LABEL[$action] ?? 'Task updated');
+        else flash('error', $r['code'] . ' · ' . $r['msg'], 'Not allowed');
+        redirect($back);
+    }
+
+    /** Add Update (team conversation) / Add note (personal). The status never changes. */
+    static function message(): void {
+        [$u, $ws] = self::who(); $uid = (int)$u['id']; [$back] = self::back();
+        $t = TaskPage::load((int)($_POST['id'] ?? 0), $uid, $ws); if (!$t) self::denied($back, 'That task is not available.', 'Not available');
+        try { $err = TaskPage::post($ws, $uid, $t, (string)($_POST['body'] ?? '')); } catch (Throwable $e) { error_log((string)$e); $err = 'Could not save. Try again.'; }
+        if ($err !== '') flash('error', $err, 'Not saved'); else flash('ok', TaskPage::isPersonal($t) ? 'Your note was added.' : 'Your update was added. The status did not change.', 'Added');
+        redirect($back);
+    }
+
+    /** Reassign the primary assignee, or add / remove a collaborator. */
+    static function people(): void {
+        [$u, $ws] = self::who(); $uid = (int)$u['id']; [$back] = self::back();
+        $t = TaskPage::load((int)($_POST['id'] ?? 0), $uid, $ws); if (!$t) self::denied($back, 'That task is not available.', 'Not available');
+        $do = (string)($_POST['do'] ?? ''); $who = (int)($_POST['user_id'] ?? 0);
+        try {
+            $err = match ($do) { 'reassign' => TaskPage::reassign($ws, $uid, $t, $who), 'add' => TaskPage::collaborate($ws, $uid, $t, $who, true), 'remove' => TaskPage::collaborate($ws, $uid, $t, $who, false), default => 'Choose an action.' };
+        } catch (Throwable $e) { error_log((string)$e); $err = 'Could not save. Try again.'; }
+        if ($err !== '') flash('error', $err, 'Not saved'); else flash('ok', $do === 'reassign' ? 'The task was reassigned.' : ($do === 'add' ? 'Collaborator added.' : 'Collaborator removed.'), 'People updated');
+        redirect($back);
+    }
+
+    /** Create (no id) or edit (id) a PERSONAL task. Private to the person. */
+    static function personalSave(): void {
+        [$u, $ws] = self::who(); $uid = (int)$u['id']; [$back, $ctx] = self::back(); $id = (int)($_POST['id'] ?? 0); $old = null;
+        if ($id) { $old = TaskPage::load($id, $uid, $ws); if (!$old || !TaskPage::isPersonal($old)) self::denied($back, 'That task is not available.', 'Not available'); }
+        [$v, $err] = TaskPage::validatePersonal($_POST, array_keys(Task::projectNames($uid, $ws)));
+        if ($err) { http_response_code(422); $form = ['kind' => 'personal', 'id' => $id, 'values' => $v, 'errors' => $err];
+            if ($old) self::details($u, $ws, $old, self::tabOf(), $form); else self::rerender($u, $ws, $ctx, $form); return; }
+        try {
+            if ($old) { TaskPage::updatePersonal($old, $v); foreach (Task::changes($old, ['title' => $v['title'], 'status' => $old['status'], 'priority' => $v['priority'], 'due_date' => $v['due_date'], 'assignee_id' => (int)$old['assignee_id']], []) as [$type, $from, $to]) Activity::logTask($id, $uid, $type, $from, $to); }
+            else $id = TaskPage::createPersonal($ws, $uid, $v);
+        } catch (Throwable $e) { error_log((string)$e); flash('error', 'Your changes were not saved. Check your connection and try again.', 'Could not save changes'); redirect($back); }
+        flash('ok', $old ? 'Changes to “' . $v['title'] . '” were saved.' : TaskPage::code(['id' => $id, 'origin' => 'personal']) . ' created as a personal task (private, not on any board).', $old ? 'Task updated' : 'Personal task created');
+        redirect($old ? $back : '/task?id=' . $id);
     }
 }
