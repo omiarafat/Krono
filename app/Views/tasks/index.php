@@ -1,20 +1,16 @@
 <?php
-/* Tasks page. Vars: $ws $tz $f (filters) $list (or null) $projects (id => name) $addable $failed $taskForm $back */
+/* Tasks page = "My work". Vars: $ws $tz $f (filters) $list (or null) $projects (id => name) $failed $personalForm $canPersonal $solo (personal workspace) $back */
 $filtered = $f['q'] !== '' || $f['project'] || $f['status'] !== 'all' || $f['priority'] !== 'all';
-$canAdd = (bool)$addable;
-$heading = 'Tasks'; $sub = 'Plan, assign and review tasks across projects';
-$actions = $canAdd ? '<button type="button" class="btn btn-primary" data-modal-open="task-modal">' . icon('plus', 16) . ' Add task</button>' : '';
+$canAdd = $canPersonal;
+$heading = 'Tasks'; $sub = $solo ? 'Your tasks and plans' : 'Your team tasks and personal tasks in one place';
+$actions = $canAdd ? '<button type="button" class="btn btn-primary" data-modal-open="personal-modal">' . icon('plus', 16) . ' Add task</button>' : '';
 include ROOT . '/app/Views/partials/page-heading.php';
 $scopeBase = '/tasks'; $scopeNow = 'this'; include ROOT . '/app/Views/partials/scope-toggle.php';
 $select = 'h-10 cursor-pointer rounded-control border border-line bg-surface px-3 text-tiny font-semibold text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand';
 $link = fn(array $o = []) => url(Task::path($f, $o));
 $tw = fn(int $n, string $w) => $n . ' ' . $w . ($n === 1 ? '' : 's');
-$any = false; foreach ($list['items'] ?? [] as $r) if ($r['can_edit']) $any = true;
 ?>
 <div class="flex flex-col gap-4.5 pb-6.5">
-  <?php if (!$canAdd): ?>
-    <p class="m-0 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-tiny text-muted">You can see tasks of the projects you belong to. Owners, admins, managers and project leaders add and edit tasks.</p>
-  <?php endif; ?>
 
   <form method="get" action="<?= url('/tasks') ?>" class="flex flex-wrap justify-between items-center gap-2.5" id="task-filters" role="search" data-live data-live-target="task-results">
     <div class="flex h-10 min-w-48 max-w-75 w-full flex-1 items-center gap-2 rounded-control border border-line bg-surface px-3 text-muted focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-brand">
@@ -50,11 +46,13 @@ $any = false; foreach ($list['items'] ?? [] as $r) if ($r['can_edit']) $any = tr
   <?php else: ?>
   <section class="panel-card p-5.5">
     <div class="flex items-start justify-between gap-3">
-      <div><h2>All tasks</h2><p class="mt-1 mb-0 text-tiny text-muted"><?= $tw($list['total'], 'task') ?> across <?= $tw($list['projects'], 'project') ?></p></div>
+      <div><h2><?= $solo ? 'My tasks' : 'My work' ?></h2><p class="mt-1 mb-0 text-tiny text-muted"><?= $tw($list['total'], 'task') ?><?php if (!$solo && $list['total']): ?> · <?= (int)($list['total'] - $list['personal']) ?> team · <?= (int)$list['personal'] ?> personal<?php endif; ?></p></div>
+      <?php if (!$solo): /* List | Board only where a Team Board can exist (company workspaces) */ ?>
       <div class="inline-flex rounded-control border border-line bg-raised p-0.75 text-tiny font-bold" role="group" aria-label="View">
         <span class="rounded-lg bg-surface px-3 py-1.5 text-brand shadow-card" aria-current="true">List</span>
         <span class="cursor-not-allowed px-3 py-1.5 text-muted" aria-disabled="true" title="Board view is coming later">Board</span>
       </div>
+      <?php endif; ?>
     </div>
 
     <?php if (!$list['items']): ?>
@@ -66,39 +64,38 @@ $any = false; foreach ($list['items'] ?? [] as $r) if ($r['can_edit']) $any = tr
           <a class="btn btn-primary" href="<?= url('/tasks') ?>" data-live>Clear filters</a>
         <?php else: ?>
           <h3 class="m-0 text-sm">No tasks yet</h3>
-          <p class="mt-1.5 mb-4 max-w-sm text-tiny leading-copy text-muted"><?= $canAdd ? 'Add your first task to start planning the work.' : 'Tasks will appear here when they are added to your projects.' ?></p>
-          <?php if ($canAdd): ?><button type="button" class="btn btn-primary" data-modal-open="task-modal"><?= icon('plus', 15) ?> Add task</button><?php endif; ?>
+          <p class="mt-1.5 mb-4 max-w-sm text-tiny leading-copy text-muted"><?= $canAdd ? 'Add a personal task to plan your own work. Team tasks assigned to you appear here too.' : 'Tasks assigned to you will appear here.' ?></p>
+          <?php if ($canAdd): ?><button type="button" class="btn btn-primary" data-modal-open="personal-modal"><?= icon('plus', 15) ?> Add task</button><?php endif; ?>
         <?php endif; ?>
       </div>
     <?php else: ?>
       <div class="relative mt-4 overflow-x-auto">
         <table class="min-w-170">
-          <thead><tr><th>Task</th><th>Project</th><th>Status</th><th>Priority</th><th>Due date</th><th>Owner</th><?php if ($any): ?><th class="w-20"><span class="sr-only">Actions</span></th><?php endif; ?></tr></thead>
+          <thead><tr><th>Task</th><?php if (!$solo): ?><th>Source</th><?php endif; ?><th>Project</th><th>Status</th><th>Priority</th><th>Due date</th><?php if (!$solo): ?><th>Your role</th><?php endif; ?><?php if ($canAdd): ?><th class="w-14"><span class="sr-only">Actions</span></th><?php endif; ?></tr></thead>
           <tbody>
           <?php foreach ($list['items'] as $t):
             $done = $t['status'] === 'completed'; [$due, $late] = Ui::due($t['due_date'], $tz, $done);
-            $edit = ['id' => (int)$t['id'], 'project_id' => (int)$t['project_id'], 'project_name' => $t['project_name'], 'title' => $t['title'], 'assignee_id' => (int)$t['assignee_id'] ?: '', 'priority' => $t['priority'], 'due_date' => (string)$t['due_date'], 'status' => $t['status']];
+            $edit = ['id' => (int)$t['id'], 'title' => $t['title'], 'project_id' => (int)$t['project_id'] ?: '', 'priority' => $t['priority'], 'due_date' => (string)$t['due_date'], 'description' => (string)$t['description']];
           ?>
             <tr>
               <td><div class="flex items-center gap-2.5">
-                <?php if ($t['can_edit']): ?>
+                <?php if ($t['personal']): ?>
                   <form method="post" action="<?= url('/tasks/toggle') ?>" class="m-0"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$t['id'] ?>"><input type="hidden" name="back" value="<?= e($back) ?>">
-                    <button type="submit" class="flex h-4.5 w-4.5 cursor-pointer items-center justify-center rounded-md border p-0 <?= $done ? 'border-brand bg-brand text-on-brand' : 'border-line bg-surface text-transparent hover:border-brand hover:text-brand' ?> focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" aria-label="<?= $done ? 'Mark as not completed: ' : 'Mark as completed: ' ?><?= e($t['title']) ?>"><?= icon('check', 12) ?></button></form>
+                    <button type="submit" class="flex h-4.5 w-4.5 cursor-pointer items-center justify-center rounded-md border p-0 <?= $done ? 'border-brand bg-brand text-on-brand' : 'border-line bg-surface text-transparent hover:border-brand hover:text-brand' ?> focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" aria-label="<?= $done ? 'Reopen' : 'Mark completed' ?>: <?= e($t['title']) ?>"><?= icon('check', 12) ?></button></form>
                 <?php else: ?>
-                  <span class="flex h-4.5 w-4.5 items-center justify-center rounded-md border <?= $done ? 'border-brand bg-brand text-on-brand' : 'border-line bg-surface text-transparent' ?>" role="img" aria-label="<?= $done ? 'Completed' : 'Not completed' ?>"><?= icon('check', 12) ?></span>
+                  <span class="flex h-4.5 w-4.5 items-center justify-center rounded-md border <?= $done ? 'border-brand bg-brand text-on-brand' : 'border-line bg-surface text-transparent' ?>" role="img" aria-label="<?= $done ? 'Completed' : 'Not completed' ?>" title="Team tasks change status on the task page"><?= icon('check', 12) ?></span>
                 <?php endif; ?>
                 <a class="max-w-64 truncate text-xs font-bold text-ink no-underline hover:text-brand <?= $done ? 'line-through decoration-muted' : '' ?>" href="<?= url('/task?id=' . (int)$t['id']) ?>"><?= e($t['title']) ?></a>
               </div></td>
-              <td><a class="text-ink no-underline hover:text-brand" href="<?= url('/project?id=' . (int)$t['project_id']) ?>"><?= e($t['project_name']) ?></a></td>
+              <?php if (!$solo): ?><td><span class="whitespace-nowrap rounded-md px-2 py-0.5 text-micro font-bold <?= $t['personal'] ? 'bg-soft text-muted' : 'bg-soft text-brand' ?>"><?= $t['personal'] ? 'Personal' : 'Team board' ?></span></td><?php endif; ?>
+              <td><?php if ($t['project_id']): ?><a class="text-ink no-underline hover:text-brand" href="<?= url('/project?id=' . (int)$t['project_id']) ?>"><?= e($t['project_name']) ?></a><?php else: ?><span class="text-muted">—</span><?php endif; ?></td>
               <td><?= Ui::tag('task', $t['status']) ?></td>
               <td><?= Ui::tag('priority', $t['priority']) ?></td>
               <td class="whitespace-nowrap<?= $late ? ' font-bold text-danger' : '' ?>"><?php if ($late): ?><span class="inline-flex items-center gap-1"><?= icon('alert', 13) ?><span class="sr-only">Overdue: </span><?= e($due) ?></span><?php else: ?><?= e($due) ?><?php endif; ?></td>
-              <td><?= $t['assignee'] ? Ui::avatar($t['assignee'], 'h-6.5 w-6.5') : '<span class="text-muted">—</span>' ?></td>
-              <?php if ($any): ?><td class="whitespace-nowrap text-right">
-                <?php if ($t['can_edit']): ?>
-                  <button type="button" class="icon-button h-7.5 w-7.5 border-transparent bg-transparent" data-modal-open="task-modal" data-fill="<?= e(json_encode($edit)) ?>" aria-label="Edit <?= e($t['title']) ?>" title="Edit task"><?= icon('edit', 15) ?></button>
-                  <?php if ($t['can_delete']): ?><button type="button" class="icon-button h-7.5 w-7.5 border-transparent bg-transparent hover:text-danger" data-task-delete="<?= (int)$t['id'] ?>" data-name="<?= e($t['title']) ?>" data-logs="<?= (int)$t['logs'] ?>" data-time="<?= e(fmt_hm((int)$t['logged'])) ?>" data-href="<?= url('/task?id=' . (int)$t['id']) ?>" aria-label="Delete <?= e($t['title']) ?>" title="Delete task"><?= icon('trash', 15) ?></button><?php endif; ?>
-                <?php endif; ?></td><?php endif; ?>
+              <?php if (!$solo): ?><td class="whitespace-nowrap text-tiny text-muted"><?= e($t['my_role']) ?></td><?php endif; ?>
+              <?php if ($canAdd): ?><td class="whitespace-nowrap text-right"><?php if ($t['personal']): ?>
+                <button type="button" class="icon-button h-7.5 w-7.5 border-transparent bg-transparent" data-modal-open="personal-modal" data-fill="<?= e(json_encode($edit)) ?>" aria-label="Edit <?= e($t['title']) ?>" title="Edit task"><?= icon('edit', 15) ?></button>
+              <?php endif; ?></td><?php endif; ?>
             </tr>
           <?php endforeach; ?>
           </tbody>
@@ -120,9 +117,7 @@ $any = false; foreach ($list['items'] ?? [] as $r) if ($r['can_edit']) $any = tr
 </div>
 
 <?php
-if ($canAdd) { $taskProjects = $addable; $taskFixed = 0; $taskDefaultProject = isset($addable[$f['project']]) ? $f['project'] : ''; include __DIR__ . '/_modal.php'; include ROOT . '/app/Views/projects/_discard.php'; }
-$anyDelete = false; foreach ($list['items'] ?? [] as $r) if ($r['can_delete']) $anyDelete = true;
-if ($anyDelete) include __DIR__ . '/_delete.php';
+if ($canAdd) { $personalProjects = $projects; include __DIR__ . '/_personal-modal.php'; include ROOT . '/app/Views/projects/_discard.php'; }
 include ROOT . '/app/Views/partials/toast.php';
 ?>
 <script src="<?= asset('js/krono-modals.js') ?>" defer></script>

@@ -20,11 +20,12 @@ final class TaskController {
 
     /** $form = a task form that came back with errors (its modal reopens with the values kept). */
     private static function page(array $u, array $ws, array $f, ?array $form = null): void {
-        $uid = (int)$u['id']; $list = null; $projects = $addable = []; $failed = false;
-        try { $list = Task::listing($uid, $ws, $f); $projects = Task::projectNames($uid, $ws); $addable = Task::addable($uid, $ws); }
+        $uid = (int)$u['id']; $list = null; $projects = []; $failed = false;
+        try { $list = Task::listing($uid, $ws, $f); $projects = Task::projectNames($uid, $ws); }
         catch (Throwable $e) { error_log((string)$e); $failed = true; }
         render('tasks/index', ['title' => 'Tasks', 'user' => $u, 'nav' => 'tasks', 'crumb' => 'Tasks', 'ws' => $ws, 'tz' => Workspace::tz($ws), 'f' => $f, 'list' => $list,
-            'projects' => $projects, 'addable' => $addable, 'failed' => $failed, 'taskForm' => $form, 'back' => Task::path($f)], 'app');
+            'projects' => $projects, 'failed' => $failed, 'personalForm' => $form && ($form['kind'] ?? '') === 'personal' ? $form : null, 'canPersonal' => TaskPage::canPersonal($ws),
+            'solo' => ($ws['type'] ?? '') === 'personal', 'back' => Task::path($f)], 'app');
     }
 
     static function index(): void { [$u, $ws] = self::who(); if (EverywhereController::wants($u)) { EverywhereController::show('tasks', $u); return; } Perm::gate($ws, 'tasks.view', $u, 'tasks', 'Tasks'); self::page($u, $ws, Task::cleanFilters($_GET)); }
@@ -198,6 +199,7 @@ final class TaskController {
     /** Create (no id) or edit (id) a PERSONAL task. Private to the person. */
     static function personalSave(): void {
         [$u, $ws] = self::who(); $uid = (int)$u['id']; [$back, $ctx] = self::back(); $id = (int)($_POST['id'] ?? 0); $old = null;
+        if (!TaskPage::canPersonal($ws)) self::denied($back);
         if ($id) { $old = TaskPage::load($id, $uid, $ws); if (!$old || !TaskPage::isPersonal($old)) self::denied($back, 'That task is not available.', 'Not available'); }
         [$v, $err] = TaskPage::validatePersonal($_POST, array_keys(Task::projectNames($uid, $ws)));
         if ($err) { http_response_code(422); $form = ['kind' => 'personal', 'id' => $id, 'values' => $v, 'errors' => $err];

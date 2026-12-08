@@ -9,6 +9,9 @@
 final class TaskPage {
     const MESSAGE_MAX = 4000, MAX_COLLABORATORS = 10;
 
+    /** Personal tasks are for everyone who can work in the workspace except Viewers (read-only). */
+    static function canPersonal(array $ws): bool { return ($ws['role'] ?? '') !== 'viewer' && Perm::can($ws, 'tasks.view'); }
+
     static function code(array $t): string { return (($t['origin'] ?? 'board') === 'personal' ? 'PT-' : 'KR-') . str_pad((string)(int)$t['id'], 3, '0', STR_PAD_LEFT); }
     static function isPersonal(array $t): bool { return ($t['origin'] ?? 'board') === 'personal'; }
 

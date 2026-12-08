@@ -103,21 +103,25 @@ final class Task {
 
     /** One page of tasks. @return array{items:array,total:int,projects:int,pages:int,page:int} */
     static function listing(int $uid, array $ws, array $f): array {
-        [$vis, $args] = Project::visible($uid, $ws); $where = "$vis AND p.archived_at IS NULL";
+        // "My work": in a company workspace = my team tasks (assigned to me or I collaborate) + my personal tasks; in a personal workspace = everything I can see there.
+        $wid = (int)$ws['id']; $solo = ($ws['type'] ?? '') === 'personal';
+        [$vis, $args] = Project::visible($uid, $ws);
+        $team = "(t.origin <> 'personal' AND p.archived_at IS NULL AND $vis" . ($solo ? '' : ' AND (t.assignee_id = ? OR EXISTS (SELECT 1 FROM task_collaborators c WHERE c.task_id = t.id AND c.user_id = ?))') . ')';
+        if (!$solo) { $args[] = $uid; $args[] = $uid; }
+        array_push($args, $uid, $wid);
+        $where = "($team OR (t.origin = 'personal' AND t.created_by = ? AND t.workspace_id = ?))";
         if ($f['project']) { $where .= ' AND t.project_id = ?'; $args[] = $f['project']; }
         if ($f['status'] !== 'all') { $where .= ' AND t.status = ?'; $args[] = $f['status']; }
         if ($f['priority'] !== 'all') { $where .= ' AND t.priority = ?'; $args[] = $f['priority']; }
         if ($f['q'] !== '') { $where .= " AND t.title LIKE ? ESCAPE '!'"; $args[] = '%' . strtr($f['q'], ['!' => '!!', '%' => '!%', '_' => '!_']) . '%'; }
-        $from = 'FROM tasks t JOIN projects p ON p.id = t.project_id';
-        $c = Db::q("SELECT COUNT(*) n, COUNT(DISTINCT t.project_id) pr $from WHERE $where", $args)->fetch();
+        $from = 'FROM tasks t LEFT JOIN projects p ON p.id = t.project_id';
+        $c = Db::q("SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN t.origin = 'personal' THEN 1 ELSE 0 END), 0) pn $from WHERE $where", $args)->fetch();
         $total = (int)$c['n']; $pages = max(1, (int)ceil($total / self::PER_PAGE)); $page = min($f['page'], $pages);
-        $rows = Db::q("SELECT t.id, t.project_id, t.title, t.status, t.priority, t.assignee_id, t.due_date, p.name project_name, p.leader_id, p.created_by, u.name assignee,
-                (SELECT COUNT(*) FROM task_time_logs l WHERE l.task_id = t.id) logs,
-                (SELECT COALESCE(SUM(l.duration_seconds), 0) FROM task_time_logs l WHERE l.task_id = t.id) logged
+        $rows = Db::q("SELECT t.id, t.origin, t.project_id, t.title, t.description, t.status, t.priority, t.assignee_id, t.due_date, p.name project_name, u.name assignee
               $from LEFT JOIN users u ON u.id = t.assignee_id WHERE $where
               ORDER BY (t.status = 'completed') ASC, (t.due_date IS NULL) ASC, t.due_date ASC, t.id DESC LIMIT " . self::PER_PAGE . ' OFFSET ' . (($page - 1) * self::PER_PAGE), $args)->fetchAll();
-        foreach ($rows as &$r) { $r['can_edit'] = self::canAdd($ws, $r, $uid); $r['can_delete'] = self::canDelete($ws, $r, $uid); }
-        return ['items' => $rows, 'total' => $total, 'projects' => (int)$c['pr'], 'pages' => $pages, 'page' => $page];
+        foreach ($rows as &$r) { $r['personal'] = $r['origin'] === 'personal'; $r['my_role'] = $r['personal'] ? 'Owner' : ((int)$r['assignee_id'] === $uid ? 'Assignee' : 'Collaborator'); } unset($r);
+        return ['items' => $rows, 'total' => $total, 'personal' => (int)$c['pn'], 'pages' => $pages, 'page' => $page];
     }
 
     /** One task the person may see, with its project's name / leader / creator (created_by) / archive state (or null). */
