@@ -3,6 +3,7 @@
 return [
   'dashboard' => '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   'projects' => '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>',
+  'board' => '<rect x="3" y="4" width="5.5" height="16" rx="1.6"/><rect x="9.75" y="4" width="5.5" height="10" rx="1.6"/><rect x="16.5" y="4" width="4.5" height="13" rx="1.6"/>',
   'tasks' => '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="m7 9 1.5 1.5L11 8m2.5 2H17M7 15l1.5 1.5L11 14m2.5 2H17"/>',
   'time' => '<circle cx="12" cy="13" r="8"/><path d="M9 2h6M12 5v2m0 6 3-2"/>',
   'attendance' => '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M7 2v4m10-4v4M3 9h18m-13 5 2 2 4-4"/>',

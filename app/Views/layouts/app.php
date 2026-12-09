@@ -4,11 +4,11 @@ $nav = $nav ?? 'dashboard'; $crumb = $crumb ?? ($title ?? 'Dashboard');
 $uname = (string)($user['name'] ?? ''); $uemail = (string)($user['email'] ?? '');
 $initial = mb_strtoupper(mb_substr(trim($uname) !== '' ? trim($uname) : $uemail, 0, 1));
 $items = [ // key => [label, icon, path]
-    'dashboard' => ['Dashboard', 'dashboard', '/dashboard'], 'projects' => ['Projects', 'projects', '/projects'], 'tasks' => ['Tasks', 'tasks', '/tasks'],
+    'dashboard' => ['Dashboard', 'dashboard', '/dashboard'], 'projects' => ['Projects', 'projects', '/projects'], 'tasks' => ['Tasks', 'tasks', '/tasks'], 'boards' => ['Boards', 'board', '/boards'],
     'time' => ['Time Tracking', 'time', '/time-tracking'], 'attendance' => ['Attendance', 'attendance', '/attendance'], 'reports' => ['Reports', 'reports', '/reports'],
     'calendar' => ['Calendar', 'calendar', '/calendar'], 'team' => ['Teams', 'team', '/teams'], 'settings' => ['Settings', 'settings', '/settings'],
 ];
-$needs = ['projects' => 'projects.view', 'tasks' => 'tasks.view', 'time' => 'time.view', 'attendance' => 'attendance.view', 'reports' => 'reports.view', 'team' => 'team.view'];   // links the person may not use are not shown at all
+$needs = ['projects' => 'projects.view', 'tasks' => 'tasks.view', 'boards' => 'board.view', 'time' => 'time.view', 'attendance' => 'attendance.view', 'reports' => 'reports.view', 'team' => 'team.view'];   // links the person may not use are not shown at all
 foreach ($needs as $k => $perm) if (!Perm::me($perm)) unset($items[$k]);
 $tip = 'pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-tiny font-semibold text-page opacity-0 shadow-card transition-opacity collapsed:block';
 ?><!doctype html>
