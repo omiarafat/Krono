@@ -84,6 +84,16 @@ final class Workflow {
         return $out;
     }
 
+    /** For the board: [action => [label, to, needs]] the person may take now. needs = 'feedback' (request changes), 'reason' (reopen) or ''. */
+    static function targets(array $ws, int $uid, array $t): array {
+        $o = [];
+        foreach (self::available($ws, $uid, $t) as $action => $label) {
+            $s = self::step($t, $action); if (!$s) continue;
+            $o[$action] = ['label' => $label, 'to' => $s[2], 'needs' => $action === 'request_changes' ? 'feedback' : ($action === 'reopen' ? 'reason' : '')];
+        }
+        return $o;
+    }
+
     /** The action that moves the task to $to (used by drag-and-drop), or null. */
     static function actionFor(array $t, string $to): ?string {
         foreach (self::isPersonal($t) ? self::PERSONAL : self::TEAM as $s) if ($s[2] === $to && in_array((string)$t['status'], $s[1], true)) return $s[0];

@@ -5,7 +5,8 @@ include ROOT . '/app/Views/partials/page-heading.php';
 $filtered = Board::filtered($f); $select = 'h-10 cursor-pointer rounded-control border border-line bg-surface px-3 text-tiny font-semibold text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand';
 $retry = Board::path($f); $tipLimit = 'Limit = the recommended maximum number of tasks in this column. If it is exceeded you only get a warning — nothing is blocked.';
 ?>
-<div class="flex flex-col gap-4.5 pb-6.5">
+<div class="flex flex-col gap-4.5 pb-6.5" data-board data-move-url="<?= e(url('/boards/move')) ?>">
+  <form hidden aria-hidden="true"><?= csrf_field() ?></form>
   <form method="get" action="<?= url('/boards') ?>" id="board-filters" role="search" data-live data-live-target="board-results" data-live-also="board-chips" class="flex flex-wrap items-center gap-2.5">
     <div class="flex h-10 min-w-48 max-w-75 flex-1 items-center gap-2 rounded-control border border-line bg-surface px-3 text-muted focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-brand">
       <?= icon('search', 16) ?><input type="search" name="q" value="<?= e($f['q']) ?>" placeholder="Search title or ID…" aria-label="Search tasks" maxlength="100" class="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-ink outline-none placeholder:text-muted">
@@ -72,3 +73,5 @@ $retry = Board::path($f); $tipLimit = 'Limit = the recommended maximum number of
   <?php endif; ?>
   </div>
 </div>
+<?php include __DIR__ . '/_modals.php'; ?>
+<script src="<?= asset('js/krono-board.js') ?>" defer></script>

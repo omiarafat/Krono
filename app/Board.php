@@ -55,6 +55,13 @@ final class Board {
         return '';
     }
 
+    /** After a move: a warning (never a block) when the column the task landed in is over its limit. '' when fine. */
+    static function limitWarning(int $uid, array $ws, string $status): string {
+        $col = self::column($status); $limit = self::limits((int)$ws['id'])[$col] ?? 0; if ($limit < 1) return '';
+        $n = self::load($uid, $ws, self::cleanFilters([]))['cols'][$col]['count'] ?? 0;
+        return $n > $limit ? self::COLUMNS[$col] . " is over its limit ($n/$limit) — warning only, the move was allowed." : '';
+    }
+
     // ---------- the board ----------
 
     /** People and projects the filters may choose from: [people (id => name) in scope, projects (id => name) of the workspace]. */
@@ -101,7 +108,7 @@ final class Board {
             $card = ['id' => (int)$r['id'], 'code' => TaskPage::code($r), 'title' => $r['title'], 'status' => $st, 'priority' => $r['priority'], 'project' => $r['project_name'], 'project_id' => (int)$r['project_id'],
                 'assignee' => (string)$r['assignee'], 'assignee_id' => (int)$r['assignee_id'], 'collabs' => (int)$r['collabs'], 'due' => $r['due_date'], 'late' => $late, 'round' => (int)$r['review_round'],
                 'note' => mb_strlen($note) > 70 ? mb_substr($note, 0, 69) . '…' : $note, 'timer' => Task::timerActive((int)$r['id'], (int)$r['assignee_id']),
-                'actions' => count(Workflow::available($ws, $uid, $r))];
+                'moves' => Workflow::targets($ws, $uid, $r)];
             $cols[$col]['cards'][] = $card; $cols[$col]['count']++;
             $sum['total']++; if ($col === 'in_progress') $sum['in_progress']++; if ($col === 'in_review') $sum['in_review']++; if ($late) $sum['overdue']++;
             $a = (int)$r['assignee_id'];
